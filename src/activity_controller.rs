@@ -36,7 +36,10 @@ fn row(activity: &AccountActivity, now: i64) -> ActivityRow {
         }
         _ => (0.0, false),
     };
-    let done = activity.backfill_done || (known && progress >= 0.999);
+    // Only the sync engine knows the history is complete; dates alone can
+    // reach the cutoff while older pages are still on their way.
+    let done = activity.backfill_done;
+    let progress = if done { 1.0 } else { progress.min(0.99) };
 
     let status = if error {
         "Error".to_owned()

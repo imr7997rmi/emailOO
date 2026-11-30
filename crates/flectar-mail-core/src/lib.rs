@@ -982,7 +982,9 @@ impl Core {
                     )?;
                     let (messages, bodies, oldest_ms, newest_ms): (i64, i64, Option<i64>, Option<i64>) =
                         conn.query_row(
-                            "SELECT COUNT(*), COALESCE(SUM(body_state <> 'none'), 0), MIN(date), MAX(date)
+                            "SELECT COUNT(*), COALESCE(SUM(body_state <> 'none'), 0),
+                                    MIN(CASE WHEN date > 631152000000 THEN date END),
+                                    MAX(CASE WHEN date > 631152000000 THEN date END)
                              FROM messages WHERE account_id = ?1",
                             [id],
                             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
