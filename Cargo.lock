@@ -2228,6 +2228,7 @@ dependencies = [
  "pulldown-cmark",
  "reqwest",
  "rfd",
+ "ring",
  "seccompiler",
  "serde",
  "serde_json",

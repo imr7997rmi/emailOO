@@ -438,18 +438,17 @@ fn open_compose_window(
             let query = crate::compose_controller::compose_recipient_query(recipients.as_str());
             let mut contacts = Vec::new();
             if !query.is_empty() {
-                let (core, account_id) = {
-                    let state = state.borrow();
-                    let core = state
-                        .core
-                        .as_ref()
-                        .map(|core| core.account_preferences_core());
-                    let account_id = state
-                        .account_configs
-                        .get(usize::try_from(account_index).unwrap_or(0))
-                        .map(|account| account.id);
-                    (core, account_id)
-                };
+                // The account picker lists the app's connected accounts, whose
+                // order can differ from the stored configs: map by id.
+                let account_id = window
+                    .get_accounts()
+                    .row_data(usize::try_from(account_index).unwrap_or(0))
+                    .map(|account| i64::from(account.id));
+                let core = state
+                    .borrow()
+                    .core
+                    .as_ref()
+                    .map(|core| core.account_preferences_core());
                 if let Some(core) = core
                     && let Ok(mut found) =
                         runtime.block_on(core.list_contacts(query, account_id, 6))
@@ -525,7 +524,14 @@ fn open_compose_window(
         let runtime = Rc::clone(runtime);
         let attachment_files = Rc::clone(&attachment_files);
         let sender_identities = Rc::clone(&sender_identities);
+        // One send at a time; a retry after a failure reuses the same draft
+        // instead of creating (and possibly sending) a second one.
+        let sending = Rc::new(std::cell::Cell::new(false));
+        let draft_id = Rc::new(std::cell::Cell::new(None::<i64>));
         Rc::new(move |text: String, html: Option<String>| {
+            if sending.get() {
+                return;
+            }
             let Some(window) = weak.upgrade() else { return };
             let Some(core) = state.borrow().core.clone() else {
                 window.set_notice("Conecta una cuenta antes de enviar.".into());
@@ -570,10 +576,12 @@ fn open_compose_window(
                 .collect::<Vec<_>>();
             window.set_notice_error(false);
             window.set_notice("Enviando…".into());
+            sending.set(true);
+            let previous_draft = draft_id.get();
             let task = runtime.spawn(async move {
-                let queued = core
+                let queued = match core
                     .send_new_message(crate::mail::ComposeMessage {
-                        draft_id: None,
+                        draft_id: previous_draft,
                         account_id,
                         sender_email: Some(sender_email.as_str()),
                         to: to.as_str(),
@@ -586,13 +594,32 @@ fn open_compose_window(
                         mode: mode.as_str(),
                         in_reply_to_message_id: in_reply_to,
                     })
-                    .await?;
-                core.wait_for_send(queued.action_id).await
+                    .await
+                {
+                    Ok(queued) => queued,
+                    Err(error) => return (None, Err(error)),
+                };
+                let result = core.wait_for_send(queued.action_id).await;
+                (Some(queued.draft_id), result)
             });
             let weak = weak.clone();
+            let sending = Rc::clone(&sending);
+            let draft_id = Rc::clone(&draft_id);
             let _ = slint::spawn_local(async move {
-                let result = task.await.map_err(|error| error.to_string()).and_then(|result| result);
-                let Some(window) = weak.upgrade() else { return };
+                let (saved_draft, result) = match task.await {
+                    Ok(outcome) => outcome,
+                    Err(error) => (None, Err(error.to_string())),
+                };
+                if saved_draft.is_some() {
+                    draft_id.set(saved_draft);
+                }
+                let Some(window) = weak.upgrade() else {
+                    sending.set(false);
+                    return;
+                };
+                if result.is_err() {
+                    sending.set(false);
+                }
                 match result {
                     Ok(()) => {
                         window.set_notice(SharedString::new());
@@ -648,14 +675,93 @@ fn open_compose_window(
             link: theme.get_accent(),
         };
         let editor = Rc::new(RefCell::new(None::<crate::html_editor::HtmlEditor>));
+        // Drag and drop: images dropped on the body are embedded, other files
+        // are attached, and files inside the Nextcloud folder ask whether to
+        // attach them or insert a public link.
+        let drop_pending = Rc::new(RefCell::new(None::<std::path::PathBuf>));
+        let handle_drop: Rc<dyn Fn(std::path::PathBuf, bool)> = {
+            let weak = window.as_weak();
+            let editor = Rc::downgrade(&editor);
+            let attachment_files = Rc::clone(&attachment_files);
+            let drop_pending = Rc::clone(&drop_pending);
+            Rc::new(move |path: std::path::PathBuf, inside_editor: bool| {
+                let Some(window) = weak.upgrade() else { return };
+                let editor = editor.upgrade();
+                let nextcloud = window.get_nextcloud_local_path().to_string();
+                if path_inside(&nextcloud, &path) {
+                    let name = path
+                        .file_name()
+                        .map(|name| name.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    let size = file_size_mb(&path);
+                    *drop_pending.borrow_mut() = Some(path.clone());
+                    window.set_drop_file_label(format!("{name} ({size:.1} MB)").into());
+                    window.set_drop_password(
+                        flectar_mail_core::nextcloud::generate_share_password().into(),
+                    );
+                    window.set_drop_use_password(true);
+                    if let Some(editor) = editor.as_ref()
+                        && let Some(editor) = editor.borrow().as_ref()
+                    {
+                        editor.set_visible(false);
+                    }
+                    window.set_drop_share_open(true);
+                    return;
+                }
+                if inside_editor && let Some(mime) = image_mime(&path) {
+                    if let Ok(bytes) = std::fs::read(&path) {
+                        use base64::Engine;
+                        let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+                        let image = format!(
+                            "<p><img src=\"data:{mime};base64,{encoded}\" style=\"max-width:100%\"></p>"
+                        );
+                        if let Some(editor) = editor.as_ref()
+                            && let Some(editor) = editor.borrow().as_ref()
+                        {
+                            editor.call("insertHtml", &[serde_json::json!(image)]);
+                        }
+                    }
+                    return;
+                }
+                let filename = path
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                let mut files = attachment_files.borrow_mut();
+                if !files.iter().any(|file| file.path == path) {
+                    files.push(ComposeAttachmentFile { path, filename });
+                }
+                apply_compose_attachments(&window, &files);
+            })
+        };
         let on_message: crate::html_editor::OnMessage = {
             let weak = window.as_weak();
             let editor = Rc::downgrade(&editor);
             let state = Rc::clone(state);
             let runtime = Rc::clone(runtime);
             let send = Rc::clone(&send);
+            let handle_drop = Rc::clone(&handle_drop);
             Rc::new(move |kind: &str, value: &serde_json::Value| {
                 let Some(window) = weak.upgrade() else { return };
+                if kind == "drop" {
+                    // Several files: handle each after this callback returns.
+                    let paths = value["paths"]
+                        .as_array()
+                        .map(|paths| {
+                            paths
+                                .iter()
+                                .filter_map(|path| path.as_str().map(std::path::PathBuf::from))
+                                .collect::<Vec<_>>()
+                        })
+                        .unwrap_or_default();
+                    let handle_drop = Rc::clone(&handle_drop);
+                    slint::Timer::single_shot(Duration::ZERO, move || {
+                        for path in paths {
+                            handle_drop(path, true);
+                        }
+                    });
+                    return;
+                }
                 if kind == "pointer" {
                     // Clears hover (and tooltips) on the Slint toolbar.
                     window
@@ -905,17 +1011,11 @@ fn open_compose_window(
             });
         }
 
-        // Drag and drop (#new): the body embeds images, the rest of the window
-        // attaches files, and files inside the Nextcloud folder ask whether to
-        // attach or create a public link.
-        let drop_pending = Rc::new(RefCell::new(None::<std::path::PathBuf>));
+        // Drops outside the editor arrive as window events; the editor's
+        // own drops come through the web view ("drop" message above).
         {
             let weak = window.as_weak();
-            let editor = Rc::clone(&editor);
-            let attachment_files = Rc::clone(&attachment_files);
-            let state = Rc::clone(state);
-            let runtime = Rc::clone(runtime);
-            let drop_pending = Rc::clone(&drop_pending);
+            let handle_drop = Rc::clone(&handle_drop);
             let cursor = Rc::new(std::cell::Cell::new((0.0f64, 0.0f64)));
             window.window().on_winit_window_event({
                 let cursor = Rc::clone(&cursor);
@@ -927,11 +1027,7 @@ fn open_compose_window(
                         winit::event::WindowEvent::DroppedFile(path) => {
                             let path = path.clone();
                             let weak = weak.clone();
-                            let editor = Rc::clone(&editor);
-                            let attachment_files = Rc::clone(&attachment_files);
-                            let state = Rc::clone(&state);
-                            let runtime = Rc::clone(&runtime);
-                            let drop_pending = Rc::clone(&drop_pending);
+                            let handle_drop = Rc::clone(&handle_drop);
                             let cursor = Rc::clone(&cursor);
                             slint::Timer::single_shot(Duration::ZERO, move || {
                                 let Some(window) = weak.upgrade() else { return };
@@ -947,57 +1043,7 @@ fn open_compose_window(
                                     && x <= editor_x + editor_width
                                     && y >= editor_y
                                     && y <= editor_y + editor_height;
-                                let nextcloud = window.get_nextcloud_local_path().to_string();
-                                if path_inside(&nextcloud, &path) {
-                                    let name = path
-                                        .file_name()
-                                        .map(|name| name.to_string_lossy().into_owned())
-                                        .unwrap_or_default();
-                                    let size = file_size_mb(&path);
-                                    *drop_pending.borrow_mut() = Some(path.clone());
-                                    window.set_drop_file_label(
-                                        format!("{name} ({size:.1} MB)").into(),
-                                    );
-                                    window.set_drop_password(
-                                        flectar_mail_core::nextcloud::generate_share_password()
-                                            .into(),
-                                    );
-                                    window.set_drop_use_password(true);
-                                    if let Some(editor) = editor.borrow().as_ref() {
-                                        editor.set_visible(false);
-                                    }
-                                    window.set_drop_share_open(true);
-                                    return;
-                                }
-                                if inside_editor
-                                    && let Some(mime) = image_mime(&path)
-                                {
-                                    if let Ok(bytes) = std::fs::read(&path) {
-                                        use base64::Engine;
-                                        let encoded =
-                                            base64::engine::general_purpose::STANDARD.encode(bytes);
-                                        let image = format!(
-                                            "<p><img src=\"data:{mime};base64,{encoded}\" style=\"max-width:100%\"></p>"
-                                        );
-                                        if let Some(editor) = editor.borrow().as_ref() {
-                                            editor.call(
-                                                "insertHtml",
-                                                &[serde_json::json!(image)],
-                                            );
-                                        }
-                                    }
-                                    return;
-                                }
-                                let filename = path
-                                    .file_name()
-                                    .map(|name| name.to_string_lossy().into_owned())
-                                    .unwrap_or_default();
-                                attachment_files
-                                    .borrow_mut()
-                                    .push(ComposeAttachmentFile { path, filename });
-                                let files = attachment_files.borrow();
-                                apply_compose_attachments(&window, &files);
-                                let _ = (&state, &runtime);
+                                handle_drop(path, inside_editor);
                             });
                         }
                         _ => {}

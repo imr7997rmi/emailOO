@@ -36,3 +36,7 @@
 
 # graft's local graph cache — regenerable, not committed (run `graft build`).
 /graft/
+
+# emailOO: update ZIP/feed made by scripts/publish-update.sh (published as
+# release assets, never committed).
+/dist/

@@ -126,7 +126,12 @@ pub async fn create_public_share(
         "{}/ocs/v2.php/apps/files_sharing/api/v1/shares",
         config.url.trim_end_matches('/')
     );
-    let client = reqwest::Client::new();
+    // Never wait forever on an unreachable server.
+    let client = reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(10))
+        .timeout(std::time::Duration::from_secs(60))
+        .build()
+        .map_err(|error| CoreError::Network(error.to_string()))?;
     let mut form = vec![
         ("path".to_owned(), remote),
         ("shareType".to_owned(), "3".to_owned()),

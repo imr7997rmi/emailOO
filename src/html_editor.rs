@@ -194,6 +194,23 @@ fn try_attach(
                     }
                 }
             })
+            // Files dropped on the editor reach the web view, not the
+            // window: hand them to the app ("drop") instead of letting
+            // WebKit insert a file:// link.
+            .with_drag_drop_handler({
+                let on_message = Rc::clone(on_message);
+                move |event| match event {
+                    wry::DragDropEvent::Drop { paths, .. } => {
+                        let paths = paths
+                            .iter()
+                            .map(|path| path.to_string_lossy().into_owned())
+                            .collect::<Vec<_>>();
+                        on_message("drop", &serde_json::json!({ "paths": paths }));
+                        true
+                    }
+                    _ => false,
+                }
+            })
             .build_as_child(winit_window)
     });
     let webview = match built {

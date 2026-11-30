@@ -1,11 +1,12 @@
 name: Mod universal macOS build
 
-# Every push (including pushes made from GitHub Desktop) builds a universal
-# macOS app and replaces the ZIP attached to the rolling pre-release
-# "build-<branch>". The release asset stays available for download.
+# Every push to a development branch (VORA, NYX; also from GitHub Desktop)
+# builds a universal macOS app and replaces the ZIP attached to the rolling
+# pre-release "build-<branch>". mejoras/main are built by release.yml, and
+# mods/* branches only when started by hand, so a push never builds twice.
 on:
   push:
-    branches: ["**"]
+    branches: [VORA, NYX]
   workflow_dispatch:
 
 permissions:

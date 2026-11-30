@@ -1513,7 +1513,7 @@ pub(super) fn register_data_management_callbacks(
             "flectar-mail-backup-{}.json",
             Local::now().format("%Y-%m-%d")
         );
-        let dialog = backup_dialog(&app, UiMessage::plain("Export Flectar Mail account backup"));
+        let dialog = backup_dialog(&app, UiMessage::plain("Export emailOO account backup"));
         let request = export_document_bytes(
             documents_for_backup.clone(),
             paths_for_backup.temp_dir(),
@@ -1772,7 +1772,7 @@ pub(super) fn register_data_management_callbacks(
                     app.set_storage_usage(ModelRc::default());
                     app.invoke_load_storage_usage();
                     app.set_sync_status(UiMessage::plain(
-                        "All local Flectar Mail data was deleted.",
+                        "All local emailOO data was deleted.",
                     ));
                 }
                 Err(error) => app.set_sync_status(UiMessage::detail(

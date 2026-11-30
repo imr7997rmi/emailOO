@@ -32,6 +32,34 @@ struct Manifest {
     size: u64,
     #[serde(default)]
     notes: String,
+    /// Ed25519 signature (base64) of the `sha256` string, made in CI with the
+    /// private key whose public half is `UPDATE_PUBLIC_KEY`.
+    #[serde(default)]
+    signature: String,
+}
+
+/// Public key that signs the update feed. The private key lives in the
+/// `UPDATE_SIGNING_KEY` repository secret (and ~/.ssh on the build Mac).
+const UPDATE_PUBLIC_KEY: &str = "K05armxBHts4S1GT8MUbZAXarUqKXSaERYE1DhXDV1w=";
+
+/// The feed and the ZIP come from the same place, so the SHA-256 alone only
+/// catches corruption. The signature proves the build came from our CI.
+fn verify_manifest(manifest: &Manifest) -> Result<(), String> {
+    use base64::Engine;
+    let sha = manifest.sha256.trim().to_lowercase();
+    if sha.len() != 64 || !sha.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err("La actualización no incluye un SHA-256 válido.".into());
+    }
+    let engine = base64::engine::general_purpose::STANDARD;
+    let signature = engine
+        .decode(manifest.signature.trim())
+        .map_err(|_| "La actualización no está firmada.".to_string())?;
+    let public_key = engine
+        .decode(UPDATE_PUBLIC_KEY)
+        .map_err(|_| "Clave pública no válida.".to_string())?;
+    ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, public_key)
+        .verify(sha.as_bytes(), &signature)
+        .map_err(|_| "La firma de la actualización no es válida.".to_string())
 }
 
 #[derive(Default)]
@@ -67,8 +95,12 @@ pub(crate) fn current_version() -> String {
     env!("CARGO_PKG_VERSION").to_string()
 }
 
+/// CFBundleVersion, read once on the main thread (AppKit refuses other
+/// threads) and cached for the background update check.
+static BUILD: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
 #[cfg(target_os = "macos")]
-pub(crate) fn current_build() -> String {
+fn read_bundle_build() -> String {
     use objc2::MainThreadMarker;
     use objc2_foundation::{NSBundle, NSString};
 
@@ -84,8 +116,20 @@ pub(crate) fn current_build() -> String {
 }
 
 #[cfg(not(target_os = "macos"))]
-pub(crate) fn current_build() -> String {
+fn read_bundle_build() -> String {
     String::new()
+}
+
+pub(crate) fn current_build() -> String {
+    if let Some(build) = BUILD.get() {
+        return build.clone();
+    }
+    let build = read_bundle_build();
+    // Only cache a value read where AppKit answers (the main thread).
+    if !build.is_empty() {
+        let _ = BUILD.set(build.clone());
+    }
+    build
 }
 
 fn set_ui<F>(weak: &Weak<AppWindow>, update: F)
@@ -330,6 +374,11 @@ fn download_and_install(
     state: Arc<Mutex<UpdateState>>,
     manifest: Manifest,
 ) {
+    if let Err(error) = verify_manifest(&manifest) {
+        state.lock().unwrap_or_else(|error| error.into_inner()).downloading = false;
+        fail(&weak, &error, None);
+        return;
+    }
     let workdir = std::env::temp_dir().join(format!("{APP_NAME}-update-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&workdir);
     if let Err(error) = std::fs::create_dir_all(&workdir) {
@@ -429,7 +478,7 @@ fn download_and_install(
                 .to_lowercase()
         })
         .unwrap_or_default();
-    if !manifest.sha256.is_empty() && hash != manifest.sha256.to_lowercase() {
+    if hash != manifest.sha256.trim().to_lowercase() {
         fail(
             &weak,
             "El archivo descargado no coincide con el SHA-256 publicado.",
@@ -655,6 +704,8 @@ mod macos_menu {
 }
 
 pub(crate) fn register(app: &AppWindow) {
+    // Runs on the main thread: this also fills the cache used by the
+    // background check.
     app.set_app_build(current_build().into());
     let weak = app.as_weak();
     let state = Arc::new(Mutex::new(UpdateState::default()));

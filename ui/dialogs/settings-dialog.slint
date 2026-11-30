@@ -2314,7 +2314,7 @@ export component SettingsDialog inherits Rectangle {
                                     Text { text: @tr("Insert public share links instead of attaching files stored in your Nextcloud folder. Use an app password."); color: root.faint-text; font-size: TypeScale.caption; wrap: word-wrap; height: max(30px, self.preferred-height); }
                                     LineEdit { text <=> root.nextcloud_url; placeholder-text: @tr("Server URL (https://cloud.example.com)"); input-label: @tr("Nextcloud server"); }
                                     LineEdit { text <=> root.nextcloud_username; placeholder-text: @tr("Username"); input-label: @tr("Nextcloud user"); }
-                                    LineEdit { text <=> root.nextcloud_password; placeholder-text: @tr("App password (leave blank to keep the saved one)"); input-label: @tr("Nextcloud app password"); }
+                                    LineEdit { text <=> root.nextcloud_password; input-type: password; placeholder-text: @tr("App password (leave blank to keep the saved one)"); input-label: @tr("Nextcloud app password"); }
                                     LineEdit { text <=> root.nextcloud_local_path; placeholder-text: @tr("Local folder (e.g. /Users/me/Nextcloud)"); input-label: @tr("Nextcloud local folder"); }
                                     LineEdit { text <=> root.nextcloud_remote_path; placeholder-text: @tr("Remote path (e.g. /)"); input-label: @tr("Nextcloud remote path"); }
                                     HorizontalBox { alignment: end; Button { text: @tr("Save Nextcloud"); clicked => { root.save_nextcloud_settings(root.nextcloud_url, root.nextcloud_username, root.nextcloud_password, root.nextcloud_local_path, root.nextcloud_remote_path); } } }

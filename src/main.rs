@@ -2895,7 +2895,7 @@ pub fn run(platform: PlatformContext) -> Result<(), Box<dyn std::error::Error>> 
             .cloned();
         let Some(event) = event else {
             app.set_sync_status(UiMessage::plain(
-                "Only events created in Flectar Mail can be edited.",
+                "Only events created in emailOO can be edited.",
             ));
             return;
         };
@@ -2926,7 +2926,7 @@ pub fn run(platform: PlatformContext) -> Result<(), Box<dyn std::error::Error>> 
             .any(|event| event.id == event_id && event.is_local);
         if !is_local {
             app.set_sync_status(UiMessage::plain(
-                "Only events created in Flectar Mail can be deleted.",
+                "Only events created in emailOO can be deleted.",
             ));
             return;
         }
