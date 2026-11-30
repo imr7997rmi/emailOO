@@ -12,8 +12,9 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+/// Signed feed attached to the rolling "latest" release (see release.yml).
 const DEFAULT_FEED: &str =
-    "https://raw.githubusercontent.com/imr7997rmi/nivvoo-apps/main/emailOO-latest.json";
+    "https://github.com/imr7997rmi/emailOO/releases/download/latest/emailOO-latest.json";
 const APP_NAME: &str = "emailOO";
 
 #[derive(Clone, Debug, Deserialize)]

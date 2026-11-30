@@ -1,8 +1,9 @@
 name: Release
 
 # Builds the universal app on every push to mejoras/main and on version tags,
-# attaches the ZIP to a GitHub release and publishes a small signed feed
-# (JSON only) to imr7997rmi/nivvoo-apps. The ZIP never goes into git.
+# and attaches the ZIP and its signed feed (emailOO-latest.json) to a GitHub
+# release. The app reads the feed of the rolling "latest" release. Nothing
+# is committed, so no deploy key is needed.
 on:
   push:
     branches: [main, mejoras]
@@ -66,8 +67,11 @@ jobs:
         run: |
           printf '%s\n' "$UPDATE_SIGNING_KEY" > "$RUNNER_TEMP/update_key.pem"
           chmod 600 "$RUNNER_TEMP/update_key.pem"
-          printf '%s\n' "$NIVVOO_SSH_KEY_DATA" > "$RUNNER_TEMP/nivvoo_key"
-          chmod 600 "$RUNNER_TEMP/nivvoo_key"
+          # Optional: without this secret the server upload is skipped.
+          if [ -n "$NIVVOO_SSH_KEY_DATA" ]; then
+            printf '%s\n' "$NIVVOO_SSH_KEY_DATA" > "$RUNNER_TEMP/nivvoo_key"
+            chmod 600 "$RUNNER_TEMP/nivvoo_key"
+          fi
           NIVVOO_UPDATE_KEY="$RUNNER_TEMP/update_key.pem" \
           NIVVOO_SSH_KEY="$RUNNER_TEMP/nivvoo_key" \
             ./scripts/publish-update.sh emailOO dist/emailOO.app
@@ -79,7 +83,6 @@ jobs:
           git tag -f latest "$GITHUB_SHA"
           git push -f origin latest
 
-      # The ZIP goes up before the feed points at it.
       - name: Publicar última build
         if: steps.zip.outputs.tag == 'latest'
         uses: softprops/action-gh-release@v2
@@ -87,7 +90,9 @@ jobs:
           tag_name: latest
           name: "emailOO — última build"
           prerelease: true
-          files: dist/emailOO-latest.zip
+          files: |
+            dist/emailOO-latest.zip
+            dist/emailOO-latest.json
           body: "Build automática de ${{ github.ref_name }}: ${{ github.sha }}"
 
       - name: Publicar release de versión
@@ -95,27 +100,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           name: emailOO ${{ github.ref_name }}
-          files: dist/emailOO-latest.zip
+          files: |
+            dist/emailOO-latest.zip
+            dist/emailOO-latest.json
           generate_release_notes: true
-
-      - name: Publicar feed en el repo público
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          repository: imr7997rmi/nivvoo-apps
-          ssh-key: ${{ secrets.APPS_DEPLOY_KEY }}
-          path: apps-repo
-          ref: main
-
-      - name: Actualizar feed
-        run: |
-          cp dist/emailOO-latest.json apps-repo/
-          cd apps-repo
-          # Older revisions kept the ZIP in git; it now lives in the release.
-          git rm -q --cached --ignore-unmatch emailOO-latest.zip
-          rm -f emailOO-latest.zip
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add emailOO-latest.json
-          if git diff --cached --quiet; then exit 0; fi
-          git commit -m "emailOO ${{ github.ref_name }}"
-          git push origin main

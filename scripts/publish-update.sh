@@ -64,7 +64,10 @@ if [ -z "$HOST" ] || [ -z "$USER" ]; then
   echo "Generados: $ZIP y $JSON"
   exit 0
 fi
-[ -f "$KEY" ] || { echo "Falta la clave SSH: $KEY" >&2; exit 1; }
+if [ ! -s "$KEY" ]; then
+  echo "Sin clave SSH ($KEY): no se sube al servidor."
+  exit 0
+fi
 sftp -q -i "$KEY" -P 22 -o BatchMode=yes -o StrictHostKeyChecking=accept-new "$USER@$HOST" <<SFTP
 put "$ZIP" /apps/$APP-latest.zip
 put "$JSON" /apps/$APP-latest.json
