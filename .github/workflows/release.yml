@@ -1,9 +1,8 @@
 name: Release
 
 # Builds the universal app on every push to mejoras/main and on version tags,
-# and attaches the ZIP and its signed feed (emailOO-latest.json) to a GitHub
-# release. The app reads the feed of the rolling "latest" release. Nothing
-# is committed, so no deploy key is needed.
+# and publishes the ZIP and its signed feed to imr7997rmi/nivvoo-apps, like
+# the rest of the suite (fileOO, langOO, rdOO, passOO).
 on:
   push:
     branches: [main, mejoras]
@@ -63,7 +62,6 @@ jobs:
           NIVVOO_SSH_HOST: ${{ secrets.NIVVOO_SSH_HOST }}
           NIVVOO_SSH_USER: ${{ secrets.NIVVOO_SSH_USER }}
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
-          NIVVOO_ZIP_URL: ${{ steps.zip.outputs.url }}
         run: |
           printf '%s\n' "$UPDATE_SIGNING_KEY" > "$RUNNER_TEMP/update_key.pem"
           chmod 600 "$RUNNER_TEMP/update_key.pem"
@@ -104,3 +102,22 @@ jobs:
             dist/emailOO-latest.zip
             dist/emailOO-latest.json
           generate_release_notes: true
+
+      - name: Publicar en el repo público
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: imr7997rmi/nivvoo-apps
+          ssh-key: ${{ secrets.APPS_DEPLOY_KEY }}
+          path: apps-repo
+          ref: main
+
+      - name: Actualizar repo público
+        run: |
+          cp dist/emailOO-latest.zip dist/emailOO-latest.json apps-repo/
+          cd apps-repo
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add emailOO-latest.zip emailOO-latest.json
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "emailOO ${{ github.ref_name }}"
+          git push origin main
