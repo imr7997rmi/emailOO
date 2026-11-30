@@ -1,0 +1,99 @@
+// emailOO: Settings → Activity. How far each account's download has got
+// against its "mail history" setting, refreshed while the page is open.
+import { TypeScale } from "typography.slint";
+
+export struct ActivityRow {
+    email: string,
+    // Short state shown on the right: "Descargando", "Completa", "Error"…
+    status: string,
+    // One or two lines with counts and dates.
+    detail: string,
+    // 0..1; ignored while `known` is false.
+    progress: float,
+    known: bool,
+    done: bool,
+    error: bool,
+}
+
+export global ActivityUi {
+    in property <[ActivityRow]> rows: [];
+    in property <string> updated: "";
+}
+
+export component ActivityPage inherits VerticalLayout {
+    in property <color> title-color;
+    in property <color> body-text;
+    in property <color> secondary-text;
+    in property <color> surface;
+    in property <color> card-border-color;
+    in property <color> accent;
+    in property <color> track-color;
+    spacing: 12px;
+
+    Text {
+        text: @tr("Download progress of each account against its mail history setting. Gmail does not report how many messages remain, so progress is measured by date.");
+        color: root.secondary-text;
+        font-size: TypeScale.secondary;
+        wrap: word-wrap;
+    }
+
+    if ActivityUi.rows.length == 0 : Text {
+        text: @tr("No accounts yet.");
+        color: root.secondary-text;
+        font-size: TypeScale.secondary;
+    }
+
+    for row in ActivityUi.rows : Rectangle {
+        background: root.surface;
+        border-radius: 8px;
+        border-width: 1px;
+        border-color: root.card-border-color;
+        height: card.preferred-height;
+        card := VerticalLayout {
+            padding: 16px;
+            spacing: 8px;
+            HorizontalLayout {
+                spacing: 12px;
+                Text {
+                    horizontal-stretch: 1;
+                    text: row.email;
+                    color: root.title-color;
+                    font-size: TypeScale.body;
+                    font-weight: 600;
+                    overflow: elide;
+                }
+                Text {
+                    text: row.status;
+                    color: row.error ? #e5484d : row.done ? #30a46c : root.accent;
+                    font-size: TypeScale.secondary;
+                    font-weight: 600;
+                }
+            }
+            // Progress bar.
+            Rectangle {
+                height: 6px;
+                border-radius: 3px;
+                background: root.track-color;
+                Rectangle {
+                    x: 0px;
+                    height: parent.height;
+                    border-radius: 3px;
+                    width: parent.width * (row.done ? 1 : row.known ? max(0.02, min(1, row.progress)) : 0);
+                    background: row.error ? #e5484d : row.done ? #30a46c : root.accent;
+                }
+            }
+            Text {
+                text: row.detail;
+                color: root.secondary-text;
+                font-size: TypeScale.caption;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    if ActivityUi.updated != "" : Text {
+        text: ActivityUi.updated;
+        color: root.secondary-text;
+        font-size: TypeScale.caption;
+    }
+}

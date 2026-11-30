@@ -6882,3 +6882,16 @@ msgstr "Comprobar actualizaciones"
 
 msgid "Version {} · build {}"
 msgstr "Versión {} · compilación {}"
+
+msgid "Activity"
+msgstr "Actividad"
+
+msgid "activity progress download sync synchronization history messages remaining errors"
+msgstr "actividad progreso descarga sincronización historial mensajes pendientes errores"
+
+msgid "Download progress of each account against its mail history setting. Gmail does not report how many messages remain, so progress is measured by date."
+msgstr "Progreso de la descarga de cada cuenta respecto a su historial de correo configurado. Gmail no informa de cuántos mensajes quedan, así que el progreso se mide por fechas."
+
+msgid "No accounts yet."
+msgstr "Todavía no hay cuentas."
+

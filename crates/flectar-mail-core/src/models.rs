@@ -405,6 +405,33 @@ impl DownloadScope {
     }
 }
 
+/// emailOO: how far one account's download has got (Settings → Activity).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountActivity {
+    pub account_id: i64,
+    pub email: String,
+    pub provider: Provider,
+    pub sync_state: String,
+    pub sync_error: Option<String>,
+    /// Messages stored locally, and how many of them have their body.
+    pub messages: i64,
+    pub bodies: i64,
+    pub oldest_ms: Option<i64>,
+    pub newest_ms: Option<i64>,
+    /// Start of the configured mail history; `None` means everything.
+    pub cutoff_ms: Option<i64>,
+    /// The history download has finished (Gmail state, or every IMAP
+    /// folder backfilled).
+    pub backfill_done: bool,
+    /// IMAP folders still backfilling, out of the selectable ones.
+    pub folders_pending: i64,
+    pub folders_total: i64,
+    /// Messages whose download keeps failing and is retried later.
+    pub failures: i64,
+    pub last_failure: Option<String>,
+}
+
 /// Typed contents of `accounts.settings_json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

@@ -69,6 +69,7 @@ mod ui_dispatch;
 mod ui_message;
 mod update;
 mod ai_controller;
+mod activity_controller;
 mod icloud_sync;
 mod message_window;
 #[cfg(target_os = "macos")]
@@ -5803,6 +5804,7 @@ pub fn run(platform: PlatformContext) -> Result<(), Box<dyn std::error::Error>> 
         platform.paths.data_dir.join("ai-presets.txt"),
     );
     icloud_sync::register(&app, &state, &runtime, platform.paths.data_dir.clone());
+    activity_controller::register(&app, &state, &runtime);
     message_window::register(&app, &state, &runtime);
     apply_compose_files(&app, &compose_files.borrow());
     apply_compose_contacts(&app, &[]);

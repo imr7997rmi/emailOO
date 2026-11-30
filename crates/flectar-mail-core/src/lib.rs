@@ -966,6 +966,76 @@ impl Core {
             .await
     }
 
+    /// emailOO: download progress of every account (Settings → Activity).
+    pub async fn account_activity(&self) -> Result<Vec<AccountActivity>> {
+        let configs = self.list_account_configs().await?;
+        let now = now_ms();
+        self.db
+            .read(move |conn| {
+                let mut out = Vec::with_capacity(configs.len());
+                for config in configs {
+                    let id = config.id;
+                    let (sync_state, sync_error): (String, Option<String>) = conn.query_row(
+                        "SELECT sync_state, sync_error FROM accounts WHERE id = ?1",
+                        [id],
+                        |row| Ok((row.get(0)?, row.get(1)?)),
+                    )?;
+                    let (messages, bodies, oldest_ms, newest_ms): (i64, i64, Option<i64>, Option<i64>) =
+                        conn.query_row(
+                            "SELECT COUNT(*), COALESCE(SUM(body_state <> 'none'), 0), MIN(date), MAX(date)
+                             FROM messages WHERE account_id = ?1",
+                            [id],
+                            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+                        )?;
+                    let (folders_total, folders_pending): (i64, i64) = conn.query_row(
+                        "SELECT COUNT(*), COALESCE(SUM(backfill_done = 0), 0) FROM folders
+                         WHERE account_id = ?1 AND COALESCE(selectable, 1) = 1
+                           AND COALESCE(missing_on_server, 0) = 0",
+                        [id],
+                        |row| Ok((row.get(0)?, row.get(1)?)),
+                    )?;
+                    let gmail_done: Option<i64> = conn
+                        .query_row(
+                            "SELECT backfill_done FROM gmail_sync_state WHERE account_id = ?1",
+                            [id],
+                            |row| row.get(0),
+                        )
+                        .optional()?;
+                    let (failures, last_failure): (i64, Option<String>) = conn.query_row(
+                        "SELECT COUNT(*), (SELECT last_error FROM sync_failures
+                                           WHERE account_id = ?1 ORDER BY updated_at DESC LIMIT 1)
+                         FROM sync_failures WHERE account_id = ?1",
+                        [id],
+                        |row| Ok((row.get(0)?, row.get(1)?)),
+                    )?;
+                    let backfill_done = match (config.provider, gmail_done) {
+                        (Provider::Gmail, Some(done)) => done != 0,
+                        (Provider::Gmail, None) => false,
+                        _ => folders_total > 0 && folders_pending == 0,
+                    };
+                    out.push(AccountActivity {
+                        account_id: id,
+                        email: config.email,
+                        provider: config.provider,
+                        sync_state,
+                        sync_error,
+                        messages,
+                        bodies,
+                        oldest_ms,
+                        newest_ms,
+                        cutoff_ms: config.settings.mail_history.cutoff_ms_at(now),
+                        backfill_done,
+                        folders_pending,
+                        folders_total,
+                        failures,
+                        last_failure,
+                    });
+                }
+                Ok(out)
+            })
+            .await
+    }
+
     /// Import non-secret account metadata from a portable backup. Existing
     /// addresses are preserved, and imported accounts remain paused until the
     /// user authenticates on this device.
