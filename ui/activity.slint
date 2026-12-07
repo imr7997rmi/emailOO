@@ -13,6 +13,10 @@ export struct ActivityRow {
     known: bool,
     done: bool,
     error: bool,
+    // Second bar: bodies (or, with "everything", bytes) already on this Mac.
+    content-label: string,
+    content-progress: float,
+    has-content: bool,
 }
 
 export global ActivityUi {
@@ -80,6 +84,29 @@ export component ActivityPage inherits VerticalLayout {
                     border-radius: 3px;
                     width: parent.width * (row.done ? 1 : row.known ? max(0.02, min(1, row.progress)) : 0);
                     background: row.error ? #e5484d : row.done ? #30a46c : root.accent;
+                }
+            }
+            if row.has-content : HorizontalLayout {
+                spacing: 10px;
+                Text {
+                    text: row.content-label;
+                    color: root.secondary-text;
+                    font-size: TypeScale.caption;
+                    vertical-alignment: center;
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    height: 4px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 2px;
+                    background: root.track-color;
+                    Rectangle {
+                        x: 0px;
+                        height: parent.height;
+                        border-radius: 2px;
+                        width: parent.width * max(0, min(1, row.content-progress));
+                        background: root.accent;
+                    }
                 }
             }
             Text {

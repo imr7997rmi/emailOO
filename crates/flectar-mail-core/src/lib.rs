@@ -1010,6 +1010,19 @@ impl Core {
                         [id],
                         |row| Ok((row.get(0)?, row.get(1)?)),
                     )?;
+                    let (server_bytes, local_bytes): (i64, i64) = conn.query_row(
+                        "SELECT
+                           (SELECT COALESCE(SUM(size), 0) FROM messages WHERE account_id = ?1),
+                           (SELECT COALESCE(SUM(COALESCE(length(CAST(b.text_body AS BLOB)), 0)
+                                              + COALESCE(length(CAST(b.html_body AS BLOB)), 0)), 0)
+                              FROM message_bodies b JOIN messages m ON m.id = b.message_id
+                             WHERE m.account_id = ?1)
+                           + (SELECT COALESCE(SUM(COALESCE(a.size, 0)), 0)
+                                FROM attachments a JOIN messages m ON m.id = a.message_id
+                               WHERE m.account_id = ?1 AND a.file_path IS NOT NULL)",
+                        [id],
+                        |row| Ok((row.get(0)?, row.get(1)?)),
+                    )?;
                     let backfill_done = match (config.provider, gmail_done) {
                         (Provider::Gmail, Some(done)) => done != 0,
                         (Provider::Gmail, None) => false,
@@ -1031,6 +1044,9 @@ impl Core {
                         folders_total,
                         failures,
                         last_failure,
+                        server_bytes,
+                        local_bytes,
+                        download_scope: config.settings.download_scope,
                     });
                 }
                 Ok(out)

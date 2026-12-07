@@ -430,6 +430,13 @@ pub struct AccountActivity {
     /// Messages whose download keeps failing and is retried later.
     pub failures: i64,
     pub last_failure: Option<String>,
+    /// Size on the server of the messages already listed here (their full
+    /// size, attachments included), and what is stored on this device
+    /// (bodies plus downloaded attachments).
+    pub server_bytes: i64,
+    pub local_bytes: i64,
+    /// headers / body / everything (#12).
+    pub download_scope: DownloadScope,
 }
 
 /// Typed contents of `accounts.settings_json`.

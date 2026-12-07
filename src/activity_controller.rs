@@ -2,7 +2,8 @@
 //! every few seconds while that page is open.
 
 use super::*;
-use flectar_mail_core::models::{AccountActivity, Provider};
+use flectar_mail_core::models::{AccountActivity, DownloadScope, Provider};
+use slint::Model;
 
 fn day(ms: i64) -> String {
     Local
@@ -22,6 +23,33 @@ fn thousands(value: i64) -> String {
         out.push(ch);
     }
     if value < 0 { format!("-{out}") } else { out }
+}
+
+/// "850 MB", "1,2 GB" (binary units, Spanish decimal comma).
+fn size(bytes: i64) -> String {
+    let bytes = bytes.max(0) as f64;
+    let (value, unit) = if bytes >= 1024.0 * 1024.0 * 1024.0 {
+        (bytes / (1024.0 * 1024.0 * 1024.0), "GB")
+    } else if bytes >= 1024.0 * 1024.0 {
+        (bytes / (1024.0 * 1024.0), "MB")
+    } else {
+        (bytes / 1024.0, "KB")
+    };
+    let text = if value >= 100.0 || unit == "KB" {
+        format!("{value:.0}")
+    } else {
+        format!("{value:.1}")
+    };
+    format!("{} {unit}", text.replace('.', ","))
+}
+
+/// Shown under the account in Settings → Accounts too.
+fn storage_label(activity: &AccountActivity) -> String {
+    format!(
+        "Ocupa {} en este Mac · {} en el servidor (mensajes descargados)",
+        size(activity.local_bytes),
+        size(activity.server_bytes)
+    )
 }
 
 fn row(activity: &AccountActivity, now: i64) -> ActivityRow {
@@ -76,6 +104,7 @@ fn row(activity: &AccountActivity, now: i64) -> ActivityRow {
         ));
     }
     lines.push(second);
+    lines.push(storage_label(activity));
     if let Some(sync_error) = activity.sync_error.as_deref().filter(|text| !text.trim().is_empty()) {
         lines.push(format!("Error: {}", sync_error.trim()));
     }
@@ -91,7 +120,42 @@ fn row(activity: &AccountActivity, now: i64) -> ActivityRow {
         ));
     }
 
+    // Second bar: what is kept for offline use, per the account's setting.
+    let (has_content, content_label, content_progress) = match activity.download_scope {
+        DownloadScope::Headers => (false, String::new(), 0.0),
+        DownloadScope::Body => {
+            let ratio = if activity.messages > 0 {
+                activity.bodies as f32 / activity.messages as f32
+            } else {
+                0.0
+            };
+            (
+                true,
+                format!("Contenido · {} %", (ratio.clamp(0.0, 1.0) * 100.0).round() as i32),
+                ratio,
+            )
+        }
+        DownloadScope::Everything => {
+            let ratio = if activity.server_bytes > 0 {
+                activity.local_bytes as f32 / activity.server_bytes as f32
+            } else {
+                0.0
+            };
+            (
+                true,
+                format!(
+                    "Contenido y adjuntos · {} %",
+                    (ratio.clamp(0.0, 1.0) * 100.0).round() as i32
+                ),
+                ratio,
+            )
+        }
+    };
+
     ActivityRow {
+        has_content,
+        content_label: content_label.into(),
+        content_progress,
         email: activity.email.clone().into(),
         status: status.into(),
         detail: lines.join("\n").into(),
@@ -114,7 +178,8 @@ pub(super) fn register(
     let timer = slint::Timer::default();
     timer.start(slint::TimerMode::Repeated, std::time::Duration::from_secs(2), move || {
         let Some(app) = weak.upgrade() else { return };
-        if busy.get() || !app.get_settings_open() || app.get_settings_tab().as_str() != "Activity" {
+        let tab = app.get_settings_tab();
+        if busy.get() || !app.get_settings_open() || !matches!(tab.as_str(), "Activity" | "Accounts") {
             return;
         }
         let Some(core) = state
@@ -138,6 +203,22 @@ pub(super) fn register(
                 Ok(Ok(accounts)) => {
                     let now = chrono::Utc::now().timestamp_millis();
                     let rows = accounts.iter().map(|activity| row(activity, now)).collect::<Vec<_>>();
+                    // Settings → Accounts shows each account's size as well.
+                    let connected = app.get_connected_accounts();
+                    for index in 0..connected.row_count() {
+                        let Some(mut account) = connected.row_data(index) else { continue };
+                        let Some(activity) = accounts
+                            .iter()
+                            .find(|activity| activity.account_id == i64::from(account.id))
+                        else {
+                            continue;
+                        };
+                        let label = slint::SharedString::from(storage_label(activity));
+                        if account.storage_label != label {
+                            account.storage_label = label;
+                            connected.set_row_data(index, account);
+                        }
+                    }
                     ui.set_rows(ModelRc::new(VecModel::from(rows)));
                     ui.set_updated(
                         format!("Actualizado a las {}", Local::now().format("%H:%M:%S")).into(),

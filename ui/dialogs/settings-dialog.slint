@@ -2054,11 +2054,12 @@ export component SettingsDialog inherits Rectangle {
                                         compact: root.compact;
                                         title: @tr("Download for offline use");
                                         compact-description-height: 51px;
-                                        description: account.download_scope == "headers"
+                                        description: (account.download_scope == "headers"
                                             ? @tr("Only headers are kept. Bodies download when you open a message.")
                                             : account.download_scope == "everything"
                                                 ? @tr("Bodies and attachments are kept on this device, up to 10 MB per attachment.")
-                                                : @tr("Bodies are kept on this device. Attachments download when you open them.");
+                                                : @tr("Bodies are kept on this device. Attachments download when you open them."))
+                                            + (account.storage_label != "" ? "\n" + account.storage_label : "");
                                         choices: root.download-scope-options;
                                         selected-index: root.download-scope-index(account.download_scope);
                                         title-color: root.body-text;
